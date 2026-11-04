@@ -134,7 +134,10 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
   const incomingIsOlder =
     Boolean(storedSent && incomingSent && Date.parse(storedSent) > Date.parse(incomingSent));
   const incomingSigned = req.status === "signed" || req.status === "completed";
+  // An older completed request (wrong-name signature, then corrected send) must not
+  // re-close a lead staff unmarked — or overwrite a newer unsigned contract.
   if (incomingIsOlder && !incomingSigned) return;
+  if (incomingIsOlder && incomingSigned && !lead.signed_case) return;
 
   const nextStatus = req.status;
   const nextCount = req.reminderCount ?? 0;
@@ -159,6 +162,15 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
     !CLOSED_LEAD.has(lead.lead_status) &&
     !seriesAlreadySettledOnLead &&
     ((seriesStillOpen && Boolean(req.manualFollowUp)) || (seriesCancelled && nextCount >= 6));
+  // Corrected contract sent after a prior completion — void the old signature on the lead.
+  const newerSendSupersedesSignature = Boolean(
+    !incomingSigned &&
+      seriesStillOpen &&
+      lead.signed_case &&
+      incomingSent &&
+      storedSent &&
+      Date.parse(incomingSent) > Date.parse(storedSent),
+  );
   const unchanged =
     lead.agreement_status === nextStatus &&
     (lead.agreement_reminder_count ?? 0) === nextCount &&
@@ -168,6 +180,7 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
     lead.agreement_via_email === via.email &&
     !nameNeedsUpdate &&
     !seriesDone &&
+    !newerSendSupersedesSignature &&
     (!incomingSigned || lead.signed_case);
 
   if (unchanged) return;
@@ -197,7 +210,18 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
     patch.close_suggestion = null;
     patch.callrail_tags = unresponsiveTags(lead.callrail_tags);
   }
-  if (incomingSigned && !lead.signed_case && !practiceTest) {
+  if (newerSendSupersedesSignature && !practiceTest) {
+    patch.signed_case = false;
+    patch.signed_at = null;
+    patch.date_signed = null;
+    patch.follow_up = true;
+    patch.sequence = null;
+    patch.callrail_tags = (lead.callrail_tags ?? []).filter((tag) => tag !== "CVR SIGNED");
+    if (lead.lead_status === "Signed") {
+      patch.lead_status = "Working";
+      patch.close_reason = null;
+    }
+  } else if (incomingSigned && !lead.signed_case && !practiceTest) {
     patch.signed_case = true;
     patch.signed_at = req.completedAt || req.updatedAt;
     patch.follow_up = false;
