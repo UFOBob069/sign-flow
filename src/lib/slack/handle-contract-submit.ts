@@ -148,8 +148,11 @@ export async function executeContractModalSend(data: ValidatedContractSubmit): P
       ? `• Request: <${origin}${requestPath}|Open in Sign Flow>`
       : `• Request id: \`${signingRequest.id}\``;
 
+    // SMS Follow-Up watches for this marker (also accepts "*Contract sent*") to
+    // stop Missed Call / Web Qualified series and start the Contract sequence.
     const lines = [
-      `*Contract sent* to *${data.clientName}*`,
+      `📝 *Contract sent to be signed*`,
+      `to *${data.clientName}*`,
       `• Phone: ${data.phone}`,
       data.alsoEmail && data.email ? `• Email: ${data.email}` : null,
       `• Template: ${data.templateName}`,
