@@ -436,7 +436,7 @@ export default function SendOneTimeFormPage() {
           <div
             className={
               outbound.signingSmsEnabled && outbound.signingEmailEnabled
-                ? "grid gap-4 sm:grid-cols-2"
+                ? "grid gap-4 sm:grid-cols-2 sm:items-end"
                 : "space-y-4"
             }
           >
