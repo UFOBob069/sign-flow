@@ -13,10 +13,15 @@ import {
 import type { DocuSealTemplateSummary, OutboundDeliverySettings, QuoPhoneNumberOption } from "@/types/models";
 import { DEFAULT_OUTBOUND_DELIVERY } from "@/lib/outbound-delivery";
 
+type SourceMode = "existing" | "upload";
+
 export default function SendOneTimeFormPage() {
   const router = useRouter();
+  const [source, setSource] = useState<SourceMode>("upload");
   const [templates, setTemplates] = useState<DocuSealTemplateSummary[]>([]);
   const [templateId, setTemplateId] = useState<string>("");
+  const [file, setFile] = useState<File | null>(null);
+  const [signaturePage, setSignaturePage] = useState<"first" | "last">("last");
   const [clientName, setClientName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -91,10 +96,15 @@ export default function SendOneTimeFormPage() {
 
   const canDeliver = outbound.signingSmsEnabled || outbound.signingEmailEnabled;
   const selected = useMemo(
-    () => templates.find((t) => String(t.id) === templateId),
-    [templates, templateId],
+    () => (source === "existing" ? templates.find((t) => String(t.id) === templateId) : undefined),
+    [source, templates, templateId],
   );
-  const kind = selected ? detectSigningFormKind(selected.name) : null;
+  const kind = selected ? detectSigningFormKind(selected.name) : source === "upload" ? "adhoc" : null;
+
+  const submitDisabled =
+    busy ||
+    !canDeliver ||
+    (source === "upload" ? !file : !loadingTemplates && templates.length === 0);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -106,8 +116,8 @@ export default function SendOneTimeFormPage() {
         </p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Send one-time form</h1>
         <p className="mt-1 text-sm text-[color:var(--muted)]">
-          SAR releases, disbursement agreements, and other per-person DocuSeal templates. After a successful send, the
-          template is archived so it won&apos;t clutter future lists.
+          Upload a one-off PDF, or pick an existing SAR / Disbursement / Adhoc template. After a successful send, the
+          template is archived so it won&apos;t clutter future lists. Contracts and HIPAA are never edited.
         </p>
       </div>
 
@@ -133,12 +143,7 @@ export default function SendOneTimeFormPage() {
           e.preventDefault();
           setBusy(true);
           setError(null);
-          const tid = Number(templateId);
-          if (!Number.isFinite(tid) || tid <= 0) {
-            setError("Select a one-time template.");
-            setBusy(false);
-            return;
-          }
+
           if (!canDeliver) {
             setError("SMS and email for signing requests are both disabled in admin settings.");
             setBusy(false);
@@ -154,6 +159,42 @@ export default function SendOneTimeFormPage() {
             setBusy(false);
             return;
           }
+
+          let tid: number;
+          if (source === "upload") {
+            if (!file) {
+              setError("Choose a PDF to upload.");
+              setBusy(false);
+              return;
+            }
+            const form = new FormData();
+            form.set("clientName", clientName.trim());
+            form.set("file", file);
+            form.set("signaturePage", signaturePage);
+            const createRes = await fetch("/api/docuseal/adhoc", {
+              method: "POST",
+              credentials: "include",
+              body: form,
+            });
+            if (!createRes.ok) {
+              const j = (await createRes.json().catch(() => null)) as { error?: string } | null;
+              setBusy(false);
+              setError(j?.error ?? "Could not create template from PDF");
+              return;
+            }
+            const created = (await createRes.json()) as {
+              item: { id: number; name: string; adminUrl?: string | null };
+            };
+            tid = created.item.id;
+          } else {
+            tid = Number(templateId);
+            if (!Number.isFinite(tid) || tid <= 0) {
+              setError("Select a one-time template.");
+              setBusy(false);
+              return;
+            }
+          }
+
           const res = await fetch("/api/signing-requests", {
             method: "POST",
             credentials: "include",
@@ -174,7 +215,11 @@ export default function SendOneTimeFormPage() {
           setBusy(false);
           if (!res.ok) {
             const j = (await res.json().catch(() => null)) as { error?: string } | null;
-            setError(j?.error ?? "Request failed");
+            const uploadHint =
+              source === "upload"
+                ? " The PDF template was created — you can retry by switching to “Existing template” and reloading the list."
+                : "";
+            setError((j?.error ?? "Request failed") + uploadHint);
             return;
           }
           const j = (await res.json()) as { item: { id: string }; warning?: string };
@@ -182,53 +227,129 @@ export default function SendOneTimeFormPage() {
         }}
       >
         <div>
-          <label className="text-sm font-medium text-slate-900">Template (this person)</label>
-          <select
-            required
-            className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-            value={templateId}
-            disabled={loadingTemplates}
-            onChange={(e) => setTemplateId(e.target.value)}
-          >
-            {loadingTemplates ? <option>Loading…</option> : null}
-            {!loadingTemplates && templates.length === 0 ? (
-              <option value="">No active one-time templates — create one in DocuSeal</option>
-            ) : null}
-            {templates.map((t) => (
-              <option key={t.id} value={String(t.id)}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          <p className="mt-2 text-xs text-slate-500">
-            Templates whose name includes &quot;SAR&quot; or &quot;Disbursement&quot; appear here. After a successful
-            send, the template is archived in DocuSeal.{" "}
-            <button
-              type="button"
-              className="font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-900"
-              onClick={() => void loadTemplates()}
-              disabled={loadingTemplates}
-            >
-              Reload list
-            </button>
-          </p>
-          {selected && isSarReleaseTemplate(selected.name) ? (
-            <p className="mt-2 text-xs text-slate-600">
-              SAR: today&apos;s day/month are pre-filled when those fields exist. The client completes the signature.
-            </p>
-          ) : null}
-          {selected && isDisbursementTemplate(selected.name) ? (
-            <p className="mt-2 text-xs text-slate-600">
-              Disbursement: the client completes signature and date on the document (two fields).
-            </p>
-          ) : null}
+          <div className="text-sm font-medium text-slate-900">Document</div>
+          <div className="mt-2 flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="source"
+                checked={source === "upload"}
+                onChange={() => {
+                  setSource("upload");
+                  setError(null);
+                }}
+              />
+              Upload PDF
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="source"
+                checked={source === "existing"}
+                onChange={() => {
+                  setSource("existing");
+                  setError(null);
+                  void loadTemplates();
+                }}
+              />
+              Existing template
+            </label>
+          </div>
         </div>
+
+        {source === "upload" ? (
+          <>
+            <div>
+              <label className="text-sm font-medium text-slate-900">PDF to sign</label>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Max 12 MB. Creates a new template in DocuSeal folder <span className="font-medium">Sign Flow Adhoc</span>{" "}
+                — contracts and HIPAA are never modified.
+              </p>
+              <input
+                required={source === "upload"}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="mt-2 block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-slate-800 hover:file:bg-slate-200"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium text-slate-900">Signature &amp; date placement</label>
+              <p className="mt-0.5 text-xs text-slate-500">Near the bottom of the chosen page.</p>
+              <div className="mt-2 flex flex-wrap gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="signaturePage"
+                    checked={signaturePage === "last"}
+                    onChange={() => setSignaturePage("last")}
+                  />
+                  Last page (recommended)
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="signaturePage"
+                    checked={signaturePage === "first"}
+                    onChange={() => setSignaturePage("first")}
+                  />
+                  First page
+                </label>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div>
+            <label className="text-sm font-medium text-slate-900">Template (this person)</label>
+            <select
+              required={source === "existing"}
+              className="mt-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              value={templateId}
+              disabled={loadingTemplates}
+              onChange={(e) => setTemplateId(e.target.value)}
+            >
+              {loadingTemplates ? <option>Loading…</option> : null}
+              {!loadingTemplates && templates.length === 0 ? (
+                <option value="">No active one-time templates — upload a PDF instead</option>
+              ) : null}
+              {templates.map((t) => (
+                <option key={t.id} value={String(t.id)}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-2 text-xs text-slate-500">
+              Templates whose name includes &quot;SAR&quot;, &quot;Disbursement&quot;, or starts with &quot;Adhoc&quot;
+              appear here. After a successful send, the template is archived in DocuSeal.{" "}
+              <button
+                type="button"
+                className="font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-900"
+                onClick={() => void loadTemplates()}
+                disabled={loadingTemplates}
+              >
+                Reload list
+              </button>
+            </p>
+            {selected && isSarReleaseTemplate(selected.name) ? (
+              <p className="mt-2 text-xs text-slate-600">
+                SAR: today&apos;s day/month are pre-filled when those fields exist. The client completes the signature.
+              </p>
+            ) : null}
+            {selected && isDisbursementTemplate(selected.name) ? (
+              <p className="mt-2 text-xs text-slate-600">
+                Disbursement: the client completes signature and date on the document (two fields).
+              </p>
+            ) : null}
+          </div>
+        )}
 
         <div>
           <label className="text-sm font-medium text-slate-900">Client name</label>
           <p className="mt-0.5 text-xs text-slate-500">
             Used in the text message and on the dashboard
-            {kind === "disbursement" ? " — not printed as a separate field on this document." : " — not always printed on the document."}
+            {kind === "disbursement" || kind === "adhoc"
+              ? " — not printed as a separate field on this document."
+              : " — not always printed on the document."}
           </p>
           <input
             required
@@ -306,11 +427,17 @@ export default function SendOneTimeFormPage() {
         </label>
 
         <button
-          disabled={busy || !canDeliver || (!loadingTemplates && templates.length === 0)}
+          disabled={submitDisabled}
           type="submit"
           className="w-full rounded-xl bg-[color:var(--accent)] px-4 py-3 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50"
         >
-          {busy ? "Sending…" : "Send one-time form"}
+          {busy
+            ? source === "upload"
+              ? "Uploading & sending…"
+              : "Sending…"
+            : source === "upload"
+              ? "Upload PDF and send"
+              : "Send one-time form"}
         </button>
       </form>
     </div>

@@ -9,7 +9,8 @@ const SEND_TYPES = [
   {
     href: "/dashboard/send/onetime",
     title: "One-time form",
-    description: "SAR releases, disbursement agreements, and other per-person templates. Archived in DocuSeal after send.",
+    description:
+      "Upload a one-off PDF, or send an existing SAR / Disbursement template. Archived after send — never edits contracts or HIPAA.",
   },
   {
     href: "/dashboard/send/hipaa",

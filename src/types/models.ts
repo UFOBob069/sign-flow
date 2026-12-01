@@ -105,7 +105,7 @@ export type SigningEventType =
   | "deleted"
   | "failed";
 
-export type SigningFormKind = "contract" | "sar" | "hipaa" | "disbursement";
+export type SigningFormKind = "contract" | "sar" | "hipaa" | "disbursement" | "adhoc";
 
 export type HipaaFormPrefill = {
   lastName: string;

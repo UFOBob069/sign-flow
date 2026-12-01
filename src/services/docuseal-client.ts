@@ -127,6 +127,102 @@ export async function archiveTemplate(templateId: number, conn?: DocusealConnect
   if (!res.ok) throw new Error(await docusealApiError(res, "archive template", url, conn));
 }
 
+export type DocusealTemplateFieldArea = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  page: number;
+};
+
+export type DocusealTemplateFieldInput = {
+  name: string;
+  type: string;
+  role: string;
+  required?: boolean;
+  areas: DocusealTemplateFieldArea[];
+};
+
+export type CreateTemplateFromPdfInput = {
+  name: string;
+  /** Base64 PDF (data-URL prefix allowed). */
+  fileBase64: string;
+  documentName?: string;
+  folderName?: string | null;
+  externalId?: string | null;
+  fields?: DocusealTemplateFieldInput[];
+  /** Signer role names. Defaults to First Party when omitted. */
+  roles?: string[];
+  conn?: DocusealConnection;
+};
+
+/**
+ * Create a new DocuSeal template from a PDF (POST /templates/pdf).
+ * Always creates a new template — callers must use Adhoc naming/folder for isolation.
+ */
+export async function createTemplateFromPdf(
+  input: CreateTemplateFromPdfInput,
+): Promise<DocuSealTemplateRow> {
+  const conn = input.conn;
+  const file = input.fileBase64.replace(/^data:application\/pdf;base64,/i, "").replace(/\s/g, "");
+  if (!file) throw new Error("PDF file is empty.");
+
+  const role = input.roles?.[0] || "First Party";
+  const body: Record<string, unknown> = {
+    name: input.name,
+    shared_link: false,
+    roles: input.roles?.length ? input.roles : [role],
+    documents: [
+      {
+        name: input.documentName || "document",
+        file,
+        fields: (input.fields ?? []).map((f) => ({
+          name: f.name,
+          type: f.type,
+          role: f.role || role,
+          required: f.required ?? true,
+          areas: f.areas,
+        })),
+      },
+    ],
+  };
+  if (input.folderName?.trim()) body.folder_name = input.folderName.trim();
+  if (input.externalId?.trim()) body.external_id = input.externalId.trim();
+
+  const url = docusealApiRequestUrl("/templates/pdf", conn);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: docusealHeaders(conn),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await docusealApiError(res, "create template from PDF", url, conn));
+  return (await res.json()) as DocuSealTemplateRow;
+}
+
+/** Signature + date near the bottom of a page (normalized 0–1 coords, origin top-left). */
+export function defaultAdhocSignatureFields(
+  page: number,
+  role = "First Party",
+): DocusealTemplateFieldInput[] {
+  const p = Math.max(1, Math.floor(page));
+  return [
+    {
+      name: "Signature",
+      type: "signature",
+      role,
+      required: true,
+      areas: [{ page: p, x: 0.1, y: 0.82, w: 0.35, h: 0.08 }],
+    },
+    {
+      name: "Date",
+      type: "date",
+      role,
+      required: true,
+      areas: [{ page: p, x: 0.55, y: 0.84, w: 0.25, h: 0.05 }],
+    },
+  ];
+}
+
 /** Full template JSON from DocuSeal (schema, fields, etc.). */
 export async function getTemplateJson(templateId: number, conn?: DocusealConnection): Promise<unknown> {
   const url = docusealApiRequestUrl(`/templates/${templateId}`, conn);

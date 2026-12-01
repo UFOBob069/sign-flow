@@ -61,10 +61,34 @@ const SIGNER_ONLY_FIELDS_LOWER = new Set(
 function isNonContractPrefillTemplate(templateName: string): boolean {
   return (
     isDeprecatedDocusealTemplate(templateName) ||
+    isAdhocTemplate(templateName) ||
     isSarReleaseTemplate(templateName) ||
     isDisbursementTemplate(templateName) ||
     /\bhipaa\b/i.test(templateName)
   );
+}
+
+/** Dedicated DocuSeal folder for upload-and-send docs — never contracts/HIPAA. */
+export const SIGN_FLOW_ADHOC_FOLDER = "Sign Flow Adhoc";
+
+/**
+ * Ad-hoc one-off PDFs created in Sign Flow. Names always start with “Adhoc”.
+ * Isolated from contracts/HIPAA; archived after a successful send.
+ */
+export function isAdhocTemplate(templateName: string): boolean {
+  return /^\s*Adhoc\b/i.test(templateName.trim());
+}
+
+export function buildAdhocTemplateName(clientName: string, pdfFileName?: string | null): string {
+  const date = new Date().toISOString().slice(0, 10);
+  const safeClient = clientName.trim().replace(/\s+/g, " ").slice(0, 80) || "Client";
+  const stem = (pdfFileName || "")
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.pdf$/i, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 48);
+  return stem ? `Adhoc — ${safeClient} — ${stem} — ${date}` : `Adhoc — ${safeClient} — ${date}`;
 }
 
 /** English 2026 contract layout (client name + dol day/month year + today). Any firm. */
@@ -81,19 +105,25 @@ export function isRjlSpanish2026Template(templateName: string): boolean {
 
 /** SAR release — template name should include “SAR” (each person has their own DocuSeal template). */
 export function isSarReleaseTemplate(templateName: string): boolean {
+  if (isAdhocTemplate(templateName)) return false;
   return /\bsar\b/i.test(templateName);
 }
 
 /** Disbursement — one-time per person; name should include “Disbursement”. */
 export function isDisbursementTemplate(templateName: string): boolean {
   if (isDeprecatedDocusealTemplate(templateName)) return false;
+  if (isAdhocTemplate(templateName)) return false;
   if (isSarReleaseTemplate(templateName)) return false;
   return /\bdisbursement\b/i.test(templateName);
 }
 
-/** One-time DocuSeal templates (SAR, Disbursement, …) — archived after a successful send. */
+/** One-time DocuSeal templates (SAR, Disbursement, Adhoc, …) — archived after a successful send. */
 export function isOneTimeTemplate(templateName: string): boolean {
-  return isSarReleaseTemplate(templateName) || isDisbursementTemplate(templateName);
+  return (
+    isAdhocTemplate(templateName) ||
+    isSarReleaseTemplate(templateName) ||
+    isDisbursementTemplate(templateName)
+  );
 }
 
 /** RJL HIPAA Form — English only. */
@@ -104,6 +134,7 @@ export function isRjlHipaaTemplate(templateName: string): boolean {
 }
 
 export function detectSigningFormKind(templateName: string): SigningFormKind {
+  if (isAdhocTemplate(templateName)) return "adhoc";
   if (isSarReleaseTemplate(templateName)) return "sar";
   if (isDisbursementTemplate(templateName)) return "disbursement";
   if (isRjlHipaaTemplate(templateName)) return "hipaa";
@@ -254,6 +285,10 @@ export function resolveClientNameForSigningRequest(
 
 /** Pre-fill DocuSeal submitter fields (excludes signature). */
 export function buildDocusealPrefillFields(input: BuildDocusealPrefillInput): DocusealPrefillField[] {
+  // Ad-hoc uploads: signature + date only; client fills both.
+  if (isAdhocTemplate(input.templateName)) {
+    return [];
+  }
   if (isSarReleaseTemplate(input.templateName)) {
     return buildSarReleasePrefill(input);
   }

@@ -60,13 +60,15 @@ const SECTIONS: FaqSection[] = [
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>English Intake Contract</li>
             <li>Spanish Intake Contract</li>
-            <li>One-time forms — SAR (name includes “SAR”) or Disbursement (name includes “Disbursement”)</li>
+            <li>
+              One-time forms — upload a PDF, or use SAR / Disbursement templates (never edits contracts/HIPAA)
+            </li>
             <li>HIPAA form — English only; name must include “HIPAA”</li>
           </ul>
         ),
       },
       {
-        question: "How do I send a one-time form (SAR or Disbursement)?",
+        question: "How do I send a one-time form?",
         answer: (
           <>
             <p className="mb-2">
@@ -74,15 +76,20 @@ const SECTIONS: FaqSection[] = [
               <Link href="/dashboard/send/onetime" className="font-medium text-[color:var(--brand-navy)] underline underline-offset-2">
                 One-time
               </Link>
-              . That page lists SAR and Disbursement templates and keeps contracts/HIPAA out of the dropdown.
+              . Upload a one-off PDF, or pick an existing SAR / Disbursement / Adhoc template. Contracts and HIPAA stay
+              out of this flow.
             </p>
             <ol className="mt-2 list-decimal space-y-1 pl-5">
-              <li>Create the person&apos;s template in DocuSeal (name must include &quot;SAR&quot; or &quot;Disbursement&quot;)</li>
-              <li>Open One-time and select that template</li>
+              <li>
+                <strong>Upload PDF</strong> (default): choose the file, pick signature/date on last or first page — Sign
+                Flow creates a new template in DocuSeal folder <strong>Sign Flow Adhoc</strong>
+              </li>
+              <li>
+                Or choose <strong>Existing template</strong> for a SAR / Disbursement already in DocuSeal
+              </li>
               <li>Enter the client&apos;s name (used in SMS and on the dashboard)</li>
               <li>Enter phone with <code className="rounded bg-slate-100 px-1 text-xs">+1</code> and send</li>
               <li>After a successful send, Sign Flow archives the template in DocuSeal</li>
-              <li>Disbursement: client completes signature and date on the document</li>
             </ol>
           </>
         ),
