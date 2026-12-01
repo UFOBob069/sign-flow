@@ -59,7 +59,8 @@ export default function AdminSettingsPage() {
           <code className="text-xs">*</code> = any Google account), admin deletes via{" "}
           <code>SIGNFLOW_ADMIN_EMAILS</code>.
           DocuSeal: <code>DOCUSEAL_API_URL</code>,{" "}
-          <code>DOCUSEAL_API_KEY</code>, optional <code>DOCUSEAL_WEBHOOK_SECRET</code>, <code>DOCUSEAL_ADMIN_BASE_URL</code>.
+          <code>DOCUSEAL_API_KEY</code>, optional <code>DOCUSEAL_WEBHOOK_SECRET</code>,{" "}
+          <code>DOCUSEAL_ADMIN_BASE_URL</code>, <code>DOCUSEAL_USER_EMAIL</code> (for One-time PDF field placement).
           Quo SMS: <code>QUO_API_KEY</code>, <code>QUO_FROM_NUMBER</code> or <code>QUO_PHONE_NUMBER_ID</code> (optional{" "}
           <code>QUO_USER_ID</code>). Email:
           Workspace delegation (<code>GMAIL_SERVICE_ACCOUNT_*</code>, <code>GMAIL_SIGNING_SEND_AS_EMAIL</code> for

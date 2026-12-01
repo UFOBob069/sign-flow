@@ -28,6 +28,7 @@ const patchSchema = z.object({
   docusealApiUrl: z.string().optional().nullable(),
   docusealApiKey: z.string().optional().nullable(),
   docusealAdminBaseUrl: z.string().optional().nullable(),
+  docusealUserEmail: z.string().optional().nullable(),
   docusealWebhookSecret: z.string().optional().nullable(),
   quoApiKey: z.string().optional().nullable(),
   quoFromNumber: z.string().optional().nullable(),
@@ -90,6 +91,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     docusealApiUrl: keep(parsed.data.docusealApiUrl, existing.docusealApiUrl),
     docusealApiKey: keep(parsed.data.docusealApiKey, existing.docusealApiKey),
     docusealAdminBaseUrl: keep(parsed.data.docusealAdminBaseUrl, existing.docusealAdminBaseUrl),
+    docusealUserEmail: keep(parsed.data.docusealUserEmail, existing.docusealUserEmail ?? null),
     docusealWebhookSecret: keep(parsed.data.docusealWebhookSecret, existing.docusealWebhookSecret),
     quoApiKey: keep(parsed.data.quoApiKey, existing.quoApiKey),
     quoFromNumber:

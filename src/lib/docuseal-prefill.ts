@@ -285,9 +285,10 @@ export function resolveClientNameForSigningRequest(
 
 /** Pre-fill DocuSeal submitter fields (excludes signature). */
 export function buildDocusealPrefillFields(input: BuildDocusealPrefillInput): DocusealPrefillField[] {
-  // Ad-hoc uploads: signature + date only; client fills both.
+  // Ad-hoc uploads: pre-fill name when staff placed a "Full Name" field; client signs + dates.
   if (isAdhocTemplate(input.templateName)) {
-    return [];
+    const name = input.clientName.trim();
+    return name ? [{ name: "Full Name", default_value: name, readonly: true }] : [];
   }
   if (isSarReleaseTemplate(input.templateName)) {
     return buildSarReleasePrefill(input);

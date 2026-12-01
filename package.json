@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@docuseal/react": "^1.0.76",
     "@vercel/functions": "^3.9.9",
     "date-fns": "^4.1.0",
     "date-fns-tz": "^3.2.0",

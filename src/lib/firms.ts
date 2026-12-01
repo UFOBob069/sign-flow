@@ -78,6 +78,8 @@ export type FirmPublic = {
   /** Non-secret connection fields — safe to show in Admin → Firms. */
   docusealApiUrl: string | null;
   docusealAdminBaseUrl: string | null;
+  /** DocuSeal account email for embedded builder JWTs (not a secret). */
+  docusealUserEmail: string | null;
   quoFromNumber: string | null;
   quoPhoneNumberId: string | null;
   quoPhoneNumbers: QuoPhoneNumberOption[];
@@ -108,6 +110,7 @@ export function firmSecretsConfigured(secrets: FirmSecrets | null): {
   usesEnvQuo: boolean;
   docusealApiUrl: string | null;
   docusealAdminBaseUrl: string | null;
+  docusealUserEmail: string | null;
   quoFromNumber: string | null;
   quoPhoneNumberId: string | null;
   quoPhoneNumbers: QuoPhoneNumberOption[];
@@ -133,6 +136,8 @@ export function firmSecretsConfigured(secrets: FirmSecrets | null): {
     usesEnvQuo: !hasFirmQuo && hasEnvQuo,
     docusealApiUrl: secrets?.docusealApiUrl?.trim() || null,
     docusealAdminBaseUrl: secrets?.docusealAdminBaseUrl?.trim() || null,
+    docusealUserEmail:
+      secrets?.docusealUserEmail?.trim() || process.env.DOCUSEAL_USER_EMAIL?.trim() || null,
     quoFromNumber: secrets?.quoFromNumber?.trim() || null,
     quoPhoneNumberId: secrets?.quoPhoneNumberId?.trim() || null,
     quoPhoneNumbers: secrets?.quoPhoneNumbers ?? [],
@@ -181,6 +186,7 @@ export type DocusealConnection = {
   apiUrl?: string | null;
   apiKey?: string | null;
   adminBaseUrl?: string | null;
+  userEmail?: string | null;
   webhookSecret?: string | null;
 };
 
@@ -196,6 +202,7 @@ export async function getFirmDocusealConnection(firmId: string): Promise<Docusea
     apiUrl: secrets?.docusealApiUrl,
     apiKey: secrets?.docusealApiKey,
     adminBaseUrl: secrets?.docusealAdminBaseUrl,
+    userEmail: secrets?.docusealUserEmail,
     webhookSecret: secrets?.docusealWebhookSecret,
   };
 }

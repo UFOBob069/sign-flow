@@ -81,8 +81,9 @@ const SECTIONS: FaqSection[] = [
             </p>
             <ol className="mt-2 list-decimal space-y-1 pl-5">
               <li>
-                <strong>Upload PDF</strong> (default): choose the file, pick signature/date on last or first page — Sign
-                Flow creates a new template in DocuSeal folder <strong>Sign Flow Adhoc</strong>
+                <strong>Upload PDF</strong> (default): choose the file, then drag Signature, Full Name, and Date onto
+                the PDF in the field placer — Sign Flow creates a new template only in DocuSeal folder{" "}
+                <strong>Sign Flow Adhoc</strong>
               </li>
               <li>
                 Or choose <strong>Existing template</strong> for a SAR / Disbursement already in DocuSeal

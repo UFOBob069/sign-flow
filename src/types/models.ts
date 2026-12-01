@@ -36,6 +36,11 @@ export type FirmSecrets = {
   docusealApiUrl: string | null;
   docusealApiKey: string | null;
   docusealAdminBaseUrl: string | null;
+  /**
+   * Email of the DocuSeal account user that owns the API key.
+   * Required to mint embedded builder JWTs (ad-hoc field placement).
+   */
+  docusealUserEmail: string | null;
   docusealWebhookSecret: string | null;
   quoApiKey: string | null;
   /** @deprecated Prefer imported `quoPhoneNumbers` + defaults. Kept as fallback. */

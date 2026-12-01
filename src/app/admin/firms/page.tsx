@@ -16,6 +16,7 @@ type FirmPublic = {
   usesEnvQuo: boolean;
   docusealApiUrl: string | null;
   docusealAdminBaseUrl: string | null;
+  docusealUserEmail: string | null;
   quoFromNumber: string | null;
   quoPhoneNumberId: string | null;
   quoPhoneNumbers: QuoPhoneNumberOption[];
@@ -35,6 +36,7 @@ const emptyForm = {
   docusealApiUrl: "",
   docusealApiKey: "",
   docusealAdminBaseUrl: "",
+  docusealUserEmail: "",
   docusealWebhookSecret: "",
   quoApiKey: "",
   quoWebhookSecret: "",
@@ -55,6 +57,7 @@ function formFromFirm(f: FirmPublic) {
     memberEmails: f.memberEmails.join("\n"),
     docusealApiUrl: f.docusealApiUrl ?? "",
     docusealAdminBaseUrl: f.docusealAdminBaseUrl ?? "",
+    docusealUserEmail: f.docusealUserEmail ?? "",
     docusealApiKey: "",
     docusealWebhookSecret: "",
     quoApiKey: "",
@@ -242,6 +245,7 @@ export default function AdminFirmsPage() {
               docusealApiUrl: form.docusealApiUrl.trim() || null,
               docusealApiKey: form.docusealApiKey.trim() || null,
               docusealAdminBaseUrl: form.docusealAdminBaseUrl.trim() || null,
+              docusealUserEmail: form.docusealUserEmail.trim() || null,
               docusealWebhookSecret: form.docusealWebhookSecret.trim() || null,
               quoApiKey: form.quoApiKey.trim() || null,
               quoWebhookSecret: form.quoWebhookSecret.trim() || null,
@@ -349,6 +353,18 @@ export default function AdminFirmsPage() {
               value={form.docusealAdminBaseUrl}
               onChange={(e) => setForm((f) => ({ ...f, docusealAdminBaseUrl: e.target.value }))}
               placeholder="https://docuseal.otherfirm.com"
+            />
+            <label className="mt-3 block text-sm font-medium text-slate-900">DocuSeal account email</label>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Email of the DocuSeal user that owns the API key. Required for One-time PDF field placement (embedded
+              builder). Or set <code className="text-xs">DOCUSEAL_USER_EMAIL</code> in the environment.
+            </p>
+            <input
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              type="email"
+              value={form.docusealUserEmail}
+              onChange={(e) => setForm((f) => ({ ...f, docusealUserEmail: e.target.value }))}
+              placeholder="admin@yourfirm.com"
             />
             <label className="mt-3 block text-sm font-medium text-slate-900">Webhook secret</label>
             <div className="mt-1 flex flex-wrap gap-2">

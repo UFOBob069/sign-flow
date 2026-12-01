@@ -26,6 +26,7 @@ export function emptyFirmSecrets(firmId: string, now: string): FirmSecrets {
     docusealApiUrl: null,
     docusealApiKey: null,
     docusealAdminBaseUrl: null,
+    docusealUserEmail: null,
     docusealWebhookSecret: null,
     quoApiKey: null,
     quoFromNumber: null,

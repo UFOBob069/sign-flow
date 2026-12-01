@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, startTransition } from "react";
+import { AdhocFieldBuilder } from "@/components/adhoc-field-builder";
 import { QuoFromNumberSelect } from "@/components/quo-from-number-select";
 import {
   detectSigningFormKind,
@@ -15,13 +16,22 @@ import { DEFAULT_OUTBOUND_DELIVERY } from "@/lib/outbound-delivery";
 
 type SourceMode = "existing" | "upload";
 
+type BuilderSession = {
+  templateId: number;
+  templateName: string;
+  builderToken: string;
+  builderHost?: string | null;
+  adminUrl?: string | null;
+};
+
 export default function SendOneTimeFormPage() {
   const router = useRouter();
   const [source, setSource] = useState<SourceMode>("upload");
   const [templates, setTemplates] = useState<DocuSealTemplateSummary[]>([]);
   const [templateId, setTemplateId] = useState<string>("");
   const [file, setFile] = useState<File | null>(null);
-  const [signaturePage, setSignaturePage] = useState<"first" | "last">("last");
+  const [builder, setBuilder] = useState<BuilderSession | null>(null);
+  const [fieldsTouched, setFieldsTouched] = useState(false);
   const [clientName, setClientName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -101,6 +111,115 @@ export default function SendOneTimeFormPage() {
   );
   const kind = selected ? detectSigningFormKind(selected.name) : source === "upload" ? "adhoc" : null;
 
+  async function sendWithTemplateId(tid: number) {
+    const res = await fetch("/api/signing-requests", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        clientName: clientName.trim(),
+        dateOfLoss: null,
+        phone: phone.trim() || null,
+        email: email.trim() || null,
+        language: "en",
+        templateId: tid,
+        sendSms,
+        sendEmail,
+        reminderEnabled,
+        quoPhoneNumberId: sendSms && quoPhoneNumberId ? quoPhoneNumberId : null,
+      }),
+    });
+    if (!res.ok) {
+      const j = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(j?.error ?? "Request failed");
+    }
+    const j = (await res.json()) as { item: { id: string }; warning?: string };
+    router.push(j.warning ? `/dashboard/requests/${j.item.id}?sms=failed` : `/dashboard/requests/${j.item.id}`);
+  }
+
+  function validateDelivery(): string | null {
+    if (!canDeliver) return "SMS and email for signing requests are both disabled in admin settings.";
+    if (!sendSms && !sendEmail) return "Select at least one delivery method.";
+    if (!clientName.trim()) return "Client name is required so SMS and the dashboard use the correct name.";
+    return null;
+  }
+
+  if (builder) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-6">
+        <div>
+          <button
+            type="button"
+            className="text-sm font-medium text-[color:var(--brand-navy)] underline underline-offset-2"
+            onClick={() => {
+              setBuilder(null);
+              setFieldsTouched(false);
+              setError(null);
+            }}
+          >
+            ← Back to form
+          </button>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Place signature fields</h1>
+          <p className="mt-1 text-sm text-[color:var(--muted)]">
+            Drag <strong>Signature</strong>, <strong>Full Name</strong>, and <strong>Date</strong> onto the PDF for{" "}
+            <span className="font-medium text-slate-800">{builder.templateName}</span>. Changes autosave. Then send —
+            contracts and HIPAA templates are not modified.
+          </p>
+        </div>
+
+        {error ? <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{error}</div> : null}
+
+        <AdhocFieldBuilder
+          token={builder.builderToken}
+          host={builder.builderHost}
+          clientName={clientName}
+          onReady={() => setFieldsTouched(true)}
+          onSaved={() => setFieldsTouched(true)}
+          onError={(msg) => setError(msg)}
+        />
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={busy || !canDeliver}
+            className="rounded-xl bg-[color:var(--accent)] px-5 py-3 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-50"
+            onClick={async () => {
+              const v = validateDelivery();
+              if (v) {
+                setError(v);
+                return;
+              }
+              if (!fieldsTouched) {
+                setError("Place at least Signature, Full Name, and Date on the PDF before sending.");
+                return;
+              }
+              setBusy(true);
+              setError(null);
+              try {
+                await sendWithTemplateId(builder.templateId);
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "Send failed");
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Sending…" : "Send signing request"}
+          </button>
+          {builder.adminUrl ? (
+            <a
+              href={builder.adminUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+            >
+              Open in DocuSeal
+            </a>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   const submitDisabled =
     busy ||
     !canDeliver ||
@@ -116,8 +235,8 @@ export default function SendOneTimeFormPage() {
         </p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Send one-time form</h1>
         <p className="mt-1 text-sm text-[color:var(--muted)]">
-          Upload a one-off PDF, or pick an existing SAR / Disbursement / Adhoc template. After a successful send, the
-          template is archived so it won&apos;t clutter future lists. Contracts and HIPAA are never edited.
+          Upload a one-off PDF and place Signature / Name / Date yourself, or pick an existing SAR / Disbursement
+          template. After a successful send, the template is archived. Contracts and HIPAA are never edited.
         </p>
       </div>
 
@@ -144,86 +263,65 @@ export default function SendOneTimeFormPage() {
           setBusy(true);
           setError(null);
 
-          if (!canDeliver) {
-            setError("SMS and email for signing requests are both disabled in admin settings.");
-            setBusy(false);
-            return;
-          }
-          if (!sendSms && !sendEmail) {
-            setError("Select at least one delivery method.");
-            setBusy(false);
-            return;
-          }
-          if (!clientName.trim()) {
-            setError("Client name is required so SMS and the dashboard use the correct name.");
+          const v = validateDelivery();
+          if (v) {
+            setError(v);
             setBusy(false);
             return;
           }
 
-          let tid: number;
           if (source === "upload") {
             if (!file) {
               setError("Choose a PDF to upload.");
               setBusy(false);
               return;
             }
-            const form = new FormData();
-            form.set("clientName", clientName.trim());
-            form.set("file", file);
-            form.set("signaturePage", signaturePage);
+            const formData = new FormData();
+            formData.set("clientName", clientName.trim());
+            formData.set("file", file);
             const createRes = await fetch("/api/docuseal/adhoc", {
               method: "POST",
               credentials: "include",
-              body: form,
+              body: formData,
             });
+            setBusy(false);
             if (!createRes.ok) {
               const j = (await createRes.json().catch(() => null)) as { error?: string } | null;
-              setBusy(false);
               setError(j?.error ?? "Could not create template from PDF");
               return;
             }
             const created = (await createRes.json()) as {
-              item: { id: number; name: string; adminUrl?: string | null };
+              item: {
+                id: number;
+                name: string;
+                builderToken: string;
+                builderHost?: string | null;
+                adminUrl?: string | null;
+              };
             };
-            tid = created.item.id;
-          } else {
-            tid = Number(templateId);
-            if (!Number.isFinite(tid) || tid <= 0) {
-              setError("Select a one-time template.");
-              setBusy(false);
-              return;
-            }
-          }
-
-          const res = await fetch("/api/signing-requests", {
-            method: "POST",
-            credentials: "include",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              clientName: clientName.trim(),
-              dateOfLoss: null,
-              phone: phone.trim() || null,
-              email: email.trim() || null,
-              language: "en",
-              templateId: tid,
-              sendSms,
-              sendEmail,
-              reminderEnabled,
-              quoPhoneNumberId: sendSms && quoPhoneNumberId ? quoPhoneNumberId : null,
-            }),
-          });
-          setBusy(false);
-          if (!res.ok) {
-            const j = (await res.json().catch(() => null)) as { error?: string } | null;
-            const uploadHint =
-              source === "upload"
-                ? " The PDF template was created — you can retry by switching to “Existing template” and reloading the list."
-                : "";
-            setError((j?.error ?? "Request failed") + uploadHint);
+            setFieldsTouched(false);
+            setBuilder({
+              templateId: created.item.id,
+              templateName: created.item.name,
+              builderToken: created.item.builderToken,
+              builderHost: created.item.builderHost,
+              adminUrl: created.item.adminUrl,
+            });
             return;
           }
-          const j = (await res.json()) as { item: { id: string }; warning?: string };
-          router.push(j.warning ? `/dashboard/requests/${j.item.id}?sms=failed` : `/dashboard/requests/${j.item.id}`);
+
+          const tid = Number(templateId);
+          if (!Number.isFinite(tid) || tid <= 0) {
+            setError("Select a one-time template.");
+            setBusy(false);
+            return;
+          }
+          try {
+            await sendWithTemplateId(tid);
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Request failed");
+            setBusy(false);
+          }
         }}
       >
         <div>
@@ -258,46 +356,20 @@ export default function SendOneTimeFormPage() {
         </div>
 
         {source === "upload" ? (
-          <>
-            <div>
-              <label className="text-sm font-medium text-slate-900">PDF to sign</label>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Max 12 MB. Creates a new template in DocuSeal folder <span className="font-medium">Sign Flow Adhoc</span>{" "}
-                — contracts and HIPAA are never modified.
-              </p>
-              <input
-                required={source === "upload"}
-                type="file"
-                accept="application/pdf,.pdf"
-                className="mt-2 block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-slate-800 hover:file:bg-slate-200"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium text-slate-900">Signature &amp; date placement</label>
-              <p className="mt-0.5 text-xs text-slate-500">Near the bottom of the chosen page.</p>
-              <div className="mt-2 flex flex-wrap gap-4 text-sm">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="signaturePage"
-                    checked={signaturePage === "last"}
-                    onChange={() => setSignaturePage("last")}
-                  />
-                  Last page (recommended)
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="signaturePage"
-                    checked={signaturePage === "first"}
-                    onChange={() => setSignaturePage("first")}
-                  />
-                  First page
-                </label>
-              </div>
-            </div>
-          </>
+          <div>
+            <label className="text-sm font-medium text-slate-900">PDF to sign</label>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Max 12 MB. Creates a new template in <span className="font-medium">Sign Flow Adhoc</span>, then opens a
+              field placer so you choose exactly where Signature, Full Name, and Date go.
+            </p>
+            <input
+              required={source === "upload"}
+              type="file"
+              accept="application/pdf,.pdf"
+              className="mt-2 block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-medium file:text-slate-800 hover:file:bg-slate-200"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
         ) : (
           <div>
             <label className="text-sm font-medium text-slate-900">Template (this person)</label>
@@ -348,7 +420,7 @@ export default function SendOneTimeFormPage() {
           <p className="mt-0.5 text-xs text-slate-500">
             Used in the text message and on the dashboard
             {kind === "disbursement" || kind === "adhoc"
-              ? " — not printed as a separate field on this document."
+              ? " — also pre-fills Full Name on uploaded PDFs when you place that field."
               : " — not always printed on the document."}
           </p>
           <input
@@ -433,10 +505,10 @@ export default function SendOneTimeFormPage() {
         >
           {busy
             ? source === "upload"
-              ? "Uploading & sending…"
+              ? "Uploading…"
               : "Sending…"
             : source === "upload"
-              ? "Upload PDF and send"
+              ? "Upload PDF and place fields"
               : "Send one-time form"}
         </button>
       </form>
