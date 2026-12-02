@@ -23,8 +23,15 @@ export { validateHipaaPrefill, hipaaClientDisplayName };
 export const RJL_ENGLISH_2026_FIELD = {
   clientName: "client name",
   dolDayNumber: "dol day number",
+  dolMonth: "dol month",
+  dolYear: "dol year",
+  /** DocuSeal `date` field — send yyyy-MM-dd. */
+  dateToday: "date today",
+  /** @deprecated Older templates used a combined “Month Year” text field. */
   dolMonthYear: "dol month year",
+  /** @deprecated Older templates used separate today day + month text fields. */
   todayDayNumber: "today day number",
+  /** @deprecated Prefer `dateToday`. */
   todayMonth: "today month",
   signature: "signature",
 } as const;
@@ -91,7 +98,7 @@ export function buildAdhocTemplateName(clientName: string, pdfFileName?: string 
   return stem ? `Adhoc — ${safeClient} — ${stem} — ${date}` : `Adhoc — ${safeClient} — ${date}`;
 }
 
-/** English 2026 contract layout (client name + dol day/month year + today). Any firm. */
+/** English 2026 contract layout (client name + dol day/month/year + date today). Any firm. */
 export function isRjlEnglish2026Template(templateName: string): boolean {
   if (isNonContractPrefillTemplate(templateName)) return false;
   return /\benglish\s+2026\b/i.test(templateName);
@@ -233,10 +240,16 @@ export type BuildDocusealPrefillInput = {
 function buildEnglish2026Prefill(input: BuildDocusealPrefillInput, dol: NonNullable<ReturnType<typeof parseIsoDateOnly>>): DocusealPrefillField[] {
   const today = getSignflowCalendarParts(input.sentAt ?? new Date());
   const F = RJL_ENGLISH_2026_FIELD;
+  // DocuSeal `date` fields need yyyy-MM-dd (same rule as Spanish date of loss).
+  const dateTodayIso = `${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`;
 
   return [
     { name: F.clientName, default_value: input.clientName.trim(), readonly: true },
     { name: F.dolDayNumber, default_value: String(dol.day), readonly: true },
+    { name: F.dolMonth, default_value: formatSignflowMonthLong(dol), readonly: true },
+    { name: F.dolYear, default_value: String(dol.year), readonly: true },
+    { name: F.dateToday, default_value: dateTodayIso, readonly: true },
+    // Legacy English layouts still in DocuSeal — harmless no-ops when fields are absent.
     { name: F.dolMonthYear, default_value: formatSignflowMonthYear(dol), readonly: true },
     { name: F.todayDayNumber, default_value: String(today.day), readonly: true },
     { name: F.todayMonth, default_value: formatSignflowMonthLong(today), readonly: true },
