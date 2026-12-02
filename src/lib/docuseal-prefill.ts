@@ -1,7 +1,6 @@
 import {
   formatSignflowMonthLong,
   formatSignflowMonthSpanish,
-  formatSignflowMonthYear,
   getSignflowCalendarParts,
   parseIsoDateOnly,
 } from "@/lib/signflow-timezone";
@@ -27,12 +26,6 @@ export const RJL_ENGLISH_2026_FIELD = {
   dolYear: "dol year",
   /** DocuSeal `date` field — send yyyy-MM-dd. */
   dateToday: "date today",
-  /** @deprecated Older templates used a combined “Month Year” text field. */
-  dolMonthYear: "dol month year",
-  /** @deprecated Older templates used separate today day + month text fields. */
-  todayDayNumber: "today day number",
-  /** @deprecated Prefer `dateToday`. */
-  todayMonth: "today month",
   signature: "signature",
 } as const;
 
@@ -249,10 +242,6 @@ function buildEnglish2026Prefill(input: BuildDocusealPrefillInput, dol: NonNulla
     { name: F.dolMonth, default_value: formatSignflowMonthLong(dol), readonly: true },
     { name: F.dolYear, default_value: String(dol.year), readonly: true },
     { name: F.dateToday, default_value: dateTodayIso, readonly: true },
-    // Legacy English layouts still in DocuSeal — harmless no-ops when fields are absent.
-    { name: F.dolMonthYear, default_value: formatSignflowMonthYear(dol), readonly: true },
-    { name: F.todayDayNumber, default_value: String(today.day), readonly: true },
-    { name: F.todayMonth, default_value: formatSignflowMonthLong(today), readonly: true },
   ];
 }
 
