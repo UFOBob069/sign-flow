@@ -31,13 +31,15 @@ export const RJL_ENGLISH_2026_FIELD = {
 
 /**
  * DocuSeal field names on Spanish 2026 intake contracts
- * (same layout across firms; signature may be named "signature" or "Signature Field 1").
+ * (same layout as English 2026; signature may also be named "Signature Field 1").
  */
 export const RJL_SPANISH_2026_FIELD = {
   clientName: "client name",
-  dateOfLoss: "date of loss",
-  todayDayNumber: "today day number",
-  todayMonthSpanish: "today month spanish",
+  dolDayNumber: "dol day number",
+  dolMonth: "dol month",
+  dolYear: "dol year",
+  /** DocuSeal `date` field — send yyyy-MM-dd. */
+  dateToday: "date today",
   signature: "signature",
 } as const;
 
@@ -97,7 +99,7 @@ export function isRjlEnglish2026Template(templateName: string): boolean {
   return /\benglish\s+2026\b/i.test(templateName);
 }
 
-/** Spanish 2026 contract layout (client name + date of loss + today month spanish). Any firm. */
+/** Spanish 2026 contract layout (client name + dol day/month/year + date today). Any firm. */
 export function isRjlSpanish2026Template(templateName: string): boolean {
   if (isNonContractPrefillTemplate(templateName)) return false;
   return /\bspanish\s+2026\b/i.test(templateName);
@@ -249,15 +251,16 @@ function buildEnglish2026Prefill(input: BuildDocusealPrefillInput, dol: NonNulla
 function buildSpanish2026Prefill(input: BuildDocusealPrefillInput, dol: NonNullable<ReturnType<typeof parseIsoDateOnly>>): DocusealPrefillField[] {
   const today = getSignflowCalendarParts(input.sentAt ?? new Date());
   const F = RJL_SPANISH_2026_FIELD;
-  // DocuSeal field type is `date` — must be yyyy-MM-dd. Spanish prose (e.g. "28 de julio de 2026")
-  // is mis-parsed and can show as 07/01/2026.
-  const dateOfLossIso = `${dol.year}-${String(dol.month).padStart(2, "0")}-${String(dol.day).padStart(2, "0")}`;
+  // DocuSeal `date` fields need yyyy-MM-dd.
+  const dateTodayIso = `${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`;
 
   return [
     { name: F.clientName, default_value: input.clientName.trim(), readonly: true },
-    { name: F.dateOfLoss, default_value: dateOfLossIso, readonly: true },
-    { name: F.todayDayNumber, default_value: String(today.day), readonly: true },
-    { name: F.todayMonthSpanish, default_value: formatSignflowMonthSpanish(today), readonly: true },
+    { name: F.dolDayNumber, default_value: String(dol.day), readonly: true },
+    { name: F.dolMonth, default_value: formatSignflowMonthSpanish(dol), readonly: true },
+    // Contract PDF already prints “20”; field is only the last two digits (e.g. 26 → 2026).
+    { name: F.dolYear, default_value: String(dol.year % 100).padStart(2, "0"), readonly: true },
+    { name: F.dateToday, default_value: dateTodayIso, readonly: true },
   ];
 }
 
