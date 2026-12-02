@@ -240,7 +240,8 @@ function buildEnglish2026Prefill(input: BuildDocusealPrefillInput, dol: NonNulla
     { name: F.clientName, default_value: input.clientName.trim(), readonly: true },
     { name: F.dolDayNumber, default_value: String(dol.day), readonly: true },
     { name: F.dolMonth, default_value: formatSignflowMonthLong(dol), readonly: true },
-    { name: F.dolYear, default_value: String(dol.year), readonly: true },
+    // Contract PDF already prints “20”; field is only the last two digits (e.g. 26 → 2026).
+    { name: F.dolYear, default_value: String(dol.year % 100).padStart(2, "0"), readonly: true },
     { name: F.dateToday, default_value: dateTodayIso, readonly: true },
   ];
 }
