@@ -648,6 +648,19 @@ export async function applyDocusealCompletionToRequest(input: {
 
   await notifyIntakeCallback(req, "signed");
 
+  // Await lead mirror here so email-only contracts (no phone / no thank-you SMS)
+  // still mark the Docket lead signed even if the fire-and-forget upsert hook fails.
+  try {
+    const { syncSigningRequestToLead } = await import("@/server/lead-sync");
+    await syncSigningRequestToLead(req);
+  } catch (error) {
+    console.error(
+      "[lead-sync] completion mirror failed",
+      req.id,
+      error instanceof Error ? error.message : error,
+    );
+  }
+
   const { appSettings, quo } = await firmRuntime(documentFirmId(req), {
     phoneNumberId: req.quoPhoneNumberId,
     forContract: req.formKind === "contract",

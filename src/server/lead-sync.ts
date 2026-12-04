@@ -108,15 +108,10 @@ async function rest(path: string, init?: RequestInit): Promise<Response> {
   });
 }
 
-async function findLead(phone: string): Promise<LeadRow | null> {
-  const response = await rest(
-    `leads?phone_e164=eq.${encodeURIComponent(phone)}&select=id,lead_name,signed_case,lead_status,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags&order=created_at.desc&limit=8`,
-  );
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Lead lookup failed (${response.status}): ${detail.slice(0, 180)}`);
-  }
-  const rows = (await response.json()) as LeadRow[];
+const LEAD_SELECT =
+  "id,lead_name,signed_case,lead_status,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
+
+function pickLead(rows: LeadRow[]): LeadRow | null {
   if (!rows.length) return null;
   const open = rows.find(
     (row) =>
@@ -126,14 +121,49 @@ async function findLead(phone: string): Promise<LeadRow | null> {
   return open ?? rows[0];
 }
 
+async function findLeadByPhone(phone: string): Promise<LeadRow | null> {
+  const response = await rest(
+    `leads?phone_e164=eq.${encodeURIComponent(phone)}&select=${LEAD_SELECT}&order=created_at.desc&limit=8`,
+  );
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Lead lookup failed (${response.status}): ${detail.slice(0, 180)}`);
+  }
+  return pickLead((await response.json()) as LeadRow[]);
+}
+
+async function findLeadByEmail(email: string): Promise<LeadRow | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized || !normalized.includes("@")) return null;
+  const response = await rest(
+    `leads?email=ilike.${encodeURIComponent(normalized)}&select=${LEAD_SELECT}&order=created_at.desc&limit=8`,
+  );
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Lead email lookup failed (${response.status}): ${detail.slice(0, 180)}`);
+  }
+  return pickLead((await response.json()) as LeadRow[]);
+}
+
+/** Phone first (SMS path). Email-only contracts fall back to the lead email. */
+async function findLeadForRequest(req: SigningRequest): Promise<LeadRow | null> {
+  const phone = toE164(req.phone);
+  if (phone) {
+    const byPhone = await findLeadByPhone(phone);
+    if (byPhone) return byPhone;
+  }
+  if (req.email?.trim()) return findLeadByEmail(req.email);
+  return null;
+}
+
 export async function syncSigningRequestToLead(req: SigningRequest): Promise<void> {
   if (!leadsSyncConfigured() || !isContract(req)) return;
   const meaningful = Boolean(req.sentAt) || req.status === "signed" || req.status === "completed";
   if (!meaningful) return;
   const phone = toE164(req.phone);
-  if (!phone) return;
+  if (!phone && !req.email?.trim()) return;
 
-  const lead = await findLead(phone);
+  const lead = await findLeadForRequest(req);
   if (!lead) return;
 
   const incomingSent = req.sentAt;
