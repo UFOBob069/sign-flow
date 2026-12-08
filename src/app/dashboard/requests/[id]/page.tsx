@@ -94,6 +94,13 @@ function describeEvent(ev: SigningEvent): { title: string; detail?: string; tone
           tone: "warn",
         };
       }
+      if (source === "lead_closed") {
+        return {
+          title: "Reminders stopped (lead closed)",
+          detail: "The lead was closed, so automated reminders are off. The signing link is still active.",
+          tone: "warn",
+        };
+      }
       return {
         title: "Reminders stopped by staff",
         detail: "Automated reminders are off. The signing link is still active.",

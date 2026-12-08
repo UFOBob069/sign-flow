@@ -31,6 +31,7 @@ export async function GET(req: Request) {
     due: reminders.due,
     processed: reminders.processed,
     deferred: reminders.deferred,
+    stopped: reminders.stopped,
     errors: reminders.errors,
     autoCancel,
   });

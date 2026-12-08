@@ -1,12 +1,13 @@
 import { getSignFlowStore } from "@/lib/db";
 import { isActiveSigningRequest } from "@/lib/signing-request-active";
-import { syncContractSignals } from "@/server/lead-sync";
-import { runReminderForRequest } from "@/server/signing-workflow";
+import { isContract, reminderStopForSigningRequest, syncContractSignals } from "@/server/lead-sync";
+import { runReminderForRequest, stopRemindersForRequest } from "@/server/signing-workflow";
 
 export type ProcessDueRemindersResult = {
   due: number;
   processed: number;
   deferred: number;
+  stopped: number;
   errors: { id: string; error: string }[];
 };
 
@@ -25,9 +26,18 @@ export async function processDueReminders(): Promise<ProcessDueRemindersResult> 
 
   let processed = 0;
   let deferred = 0;
+  let stopped = 0;
   const errors: { id: string; error: string }[] = [];
   for (const r of due) {
     try {
+      const scope = await reminderStopForSigningRequest(r);
+      if (scope === "all" || (scope === "contracts" && isContract(r))) {
+        await stopRemindersForRequest(r.id, "lead_closed", { actor: "intake-lead-closed" });
+        r.reminderEnabled = false;
+        r.nextReminderAt = null;
+        stopped += 1;
+        continue;
+      }
       const out = await runReminderForRequest(r);
       if (out === "deferred") deferred += 1;
       else if (out) processed += 1;
@@ -40,5 +50,5 @@ export async function processDueReminders(): Promise<ProcessDueRemindersResult> 
     console.error("[lead-sync]", error instanceof Error ? error.message : error);
   });
 
-  return { due: due.length, processed, deferred, errors };
+  return { due: due.length, processed, deferred, stopped, errors };
 }

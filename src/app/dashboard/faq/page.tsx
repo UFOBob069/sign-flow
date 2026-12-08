@@ -192,8 +192,9 @@ const SECTIONS: FaqSection[] = [
               the STOP.
             </p>
             <p className="mt-2">
-              Staff can also use <strong>Stop reminders</strong> on the request without cancelling it. Cancelling a request is
-              separate and stops reminders plus marks the request cancelled.
+              Staff can also use <strong>Stop reminders</strong> on the request without cancelling it. Closing the lead
+              in Intake Manager turns these reminders off too. Cancelling a request is separate and stops reminders plus
+              marks the request cancelled.
             </p>
           </>
         ),

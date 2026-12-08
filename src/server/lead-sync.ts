@@ -1,3 +1,4 @@
+import { isPracticeTestPhone, reminderStopScopeForLead, type ReminderStopScope } from "@/lib/closed-lead-reminders";
 import type { SigningRequest } from "@/types/models";
 
 // Sign Flow stays on Firestore. When a contract is sent, reminded, or signed,
@@ -19,6 +20,8 @@ type LeadRow = {
   agreement_via_sms: boolean | null;
   agreement_via_email: boolean | null;
   callrail_tags: string[] | null;
+  close_reason: string | null;
+  case_id: string | null;
 };
 
 const CLOSED_LEAD = new Set(["Lost", "Referred", "Promoted", "Signed"]);
@@ -66,7 +69,7 @@ function toE164(phone: string | null | undefined): string | null {
   return null;
 }
 
-function isContract(req: SigningRequest): boolean {
+export function isContract(req: SigningRequest): boolean {
   if (
     req.formKind === "hipaa" ||
     req.formKind === "sar" ||
@@ -109,7 +112,7 @@ async function rest(path: string, init?: RequestInit): Promise<Response> {
 }
 
 const LEAD_SELECT =
-  "id,lead_name,signed_case,lead_status,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
+  "id,lead_name,signed_case,lead_status,close_reason,case_id,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
 
 function pickLead(rows: LeadRow[]): LeadRow | null {
   if (!rows.length) return null;
@@ -154,6 +157,39 @@ async function findLeadForRequest(req: SigningRequest): Promise<LeadRow | null> 
   }
   if (req.email?.trim()) return findLeadByEmail(req.email);
   return null;
+}
+
+/** Closed leads do not get another signing text. Open leads, and numbers with no lead, still do. */
+export async function reminderStopForSigningRequest(req: SigningRequest): Promise<ReminderStopScope> {
+  if (isPracticeTestPhone(req.phone)) return "none";
+  if (!leadsSyncConfigured()) return "none";
+  try {
+    const lead = await findLeadForRequest(req);
+    return reminderStopScopeForLead(lead);
+  } catch (error) {
+    console.error(
+      "[lead-sync] Could not check whether the lead is closed",
+      error instanceof Error ? error.message : error,
+    );
+    return "none";
+  }
+}
+
+export async function reminderStopForPhone(phone: string): Promise<ReminderStopScope> {
+  if (isPracticeTestPhone(phone)) return "none";
+  if (!leadsSyncConfigured()) return "none";
+  const e164 = toE164(phone);
+  if (!e164) return "none";
+  try {
+    const lead = await findLeadByPhone(e164);
+    return reminderStopScopeForLead(lead);
+  } catch (error) {
+    console.error(
+      "[lead-sync] Could not check whether the lead is closed",
+      error instanceof Error ? error.message : error,
+    );
+    return "none";
+  }
 }
 
 export async function syncSigningRequestToLead(req: SigningRequest): Promise<void> {

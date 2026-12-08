@@ -339,7 +339,7 @@ export async function cancelSigningRequest(
   return req;
 }
 
-export type StopRemindersSource = "client_sms_stop" | "staff";
+export type StopRemindersSource = "client_sms_stop" | "staff" | "lead_closed";
 
 /**
  * Turn off automated reminders only. Signing link / request stays active
@@ -385,11 +385,11 @@ export async function stopRemindersForRequest(
   return req;
 }
 
-/** Match inbound STOP (or staff) phone to active requests still receiving reminders. */
+/** Match inbound STOP (or a closed lead) phone to active requests still receiving reminders. */
 export async function stopRemindersByPhone(
   fromPhone: string,
   source: StopRemindersSource,
-  meta?: { messageBody?: string; firmId?: string },
+  meta?: { messageBody?: string; firmId?: string; actor?: string; include?: (req: SigningRequest) => boolean },
 ): Promise<SigningRequest[]> {
   const store = getSignFlowStore();
   const items = await store.listSigningRequests();
@@ -399,13 +399,15 @@ export async function stopRemindersByPhone(
       r.reminderEnabled &&
       (r.status === "sent" || r.status === "viewed" || r.status === "draft") &&
       phonesMatch(r.phone, fromPhone) &&
-      (!meta?.firmId || documentFirmId(r) === meta.firmId),
+      (!meta?.firmId || documentFirmId(r) === meta.firmId) &&
+      (!meta?.include || meta.include(r)),
   );
 
   const updated: SigningRequest[] = [];
   for (const r of targets) {
     updated.push(
       await stopRemindersForRequest(r.id, source, {
+        actor: meta?.actor,
         fromPhone,
         messageBody: meta?.messageBody,
       }),
