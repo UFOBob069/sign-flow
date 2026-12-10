@@ -22,6 +22,7 @@ type LeadRow = {
   callrail_tags: string[] | null;
   close_reason: string | null;
   case_id: string | null;
+  identity_status: string | null;
 };
 
 const CLOSED_LEAD = new Set(["Lost", "Referred", "Promoted", "Signed"]);
@@ -30,6 +31,26 @@ function officialName(value: string | null | undefined): string | null {
   const name = String(value || "").replace(/\s+/g, " ").trim();
   if (name.length < 3 || /^(null|undefined|unknown|client|n\/a|na)$/i.test(name)) return null;
   return name;
+}
+
+function nameTokens(value: string): string[] {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter((part) => part.length > 1);
+}
+
+/** A short staff name ("Britt") still matches the contract ("Britt Udemi"). A different first name does not. */
+export function sameClientName(left: string | null | undefined, right: string | null | undefined): boolean {
+  const a = nameTokens(officialName(left) || "");
+  const b = nameTokens(officialName(right) || "");
+  if (!a.length || !b.length) return false;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  const pool = new Set(longer);
+  return shorter.every((token) => pool.has(token));
 }
 
 function unresponsiveTags(tags: string[] | null): string[] {
@@ -112,7 +133,7 @@ async function rest(path: string, init?: RequestInit): Promise<Response> {
 }
 
 const LEAD_SELECT =
-  "id,lead_name,signed_case,lead_status,close_reason,case_id,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
+  "id,lead_name,signed_case,lead_status,close_reason,case_id,identity_status,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
 
 function pickLead(rows: LeadRow[]): LeadRow | null {
   if (!rows.length) return null;
@@ -207,21 +228,43 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
   const incomingIsOlder =
     Boolean(storedSent && incomingSent && Date.parse(storedSent) > Date.parse(incomingSent));
   const incomingSigned = req.status === "signed" || req.status === "completed";
+  const official = officialName(req.clientName);
+  // Staff confirmed this client's name. A contract for someone else on the same
+  // phone must not rename them or undo a signature they already completed.
+  const differentConfirmedClient = Boolean(
+    lead.identity_status === "confirmed" &&
+      official &&
+      officialName(lead.lead_name) &&
+      !sameClientName(official, lead.lead_name),
+  );
+  const signedNameMatchesLead = Boolean(
+    lead.identity_status === "confirmed" && official && sameClientName(official, lead.lead_name),
+  );
+  // A later contract for a different person can leave agreement_sent_at newer than
+  // this signature. Still close the lead when the signed name is the confirmed client.
+  const reapplyMatchingSignature = Boolean(
+    incomingIsOlder && incomingSigned && !lead.signed_case && signedNameMatchesLead,
+  );
   // An older completed request (wrong-name signature, then corrected send) must not
   // re-close a lead staff unmarked — or overwrite a newer unsigned contract.
   if (incomingIsOlder && !incomingSigned) return;
-  if (incomingIsOlder && incomingSigned && !lead.signed_case) return;
+  if (incomingIsOlder && incomingSigned && !lead.signed_case && !reapplyMatchingSignature) return;
 
   const nextStatus = req.status;
   const nextCount = req.reminderCount ?? 0;
   const nextReminder = req.nextReminderAt;
   const via = deliveryFlags(req);
-  const official = officialName(req.clientName);
   const nameNeedsUpdate = Boolean(official && (lead.lead_name || "").replace(/\s+/g, " ").trim() !== official);
+  const leadAgreement = (lead.agreement_status || "").toLowerCase();
+  if (
+    differentConfirmedClient &&
+    (lead.signed_case || leadAgreement === "signed" || leadAgreement === "completed")
+  ) {
+    return;
+  }
   const remindersFinished = !req.nextReminderAt && nextCount > 0;
   const seriesStillOpen = req.status === "sent" || req.status === "viewed";
   const seriesCancelled = req.status === "cancelled" || req.status === "expired";
-  const leadAgreement = (lead.agreement_status || "").toLowerCase();
   // Staff reopened after this series already finished — do not keep slamming Lost.
   const seriesAlreadySettledOnLead =
     leadAgreement === "reopened" ||
@@ -237,7 +280,8 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
     ((seriesStillOpen && Boolean(req.manualFollowUp)) || (seriesCancelled && nextCount >= 6));
   // Corrected contract sent after a prior completion — void the old signature on the lead.
   const newerSendSupersedesSignature = Boolean(
-    !incomingSigned &&
+    !differentConfirmedClient &&
+      !incomingSigned &&
       seriesStillOpen &&
       lead.signed_case &&
       incomingSent &&
@@ -259,7 +303,7 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
   if (unchanged) return;
 
   const patch: Record<string, unknown> = {};
-  if (!incomingIsOlder) {
+  if (!incomingIsOlder || reapplyMatchingSignature) {
     // Keep "reopened" so an old cancelled series cannot overwrite staff reopen.
     if (!(leadAgreement === "reopened" && seriesCancelled && !incomingSigned)) {
       patch.agreement_status = nextStatus;
@@ -271,7 +315,7 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
     patch.agreement_signing_url = req.signingUrl;
     patch.agreement_via_sms = via.sms;
     patch.agreement_via_email = via.email;
-    if (official && nameNeedsUpdate) patch.lead_name = official;
+    if (official && nameNeedsUpdate && !differentConfirmedClient) patch.lead_name = official;
   }
   const practiceTest = phone === "+17654183805";
   if (seriesDone && !practiceTest) {
