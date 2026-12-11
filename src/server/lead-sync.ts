@@ -23,6 +23,7 @@ type LeadRow = {
   close_reason: string | null;
   case_id: string | null;
   identity_status: string | null;
+  created_at: string | null;
 };
 
 const CLOSED_LEAD = new Set(["Lost", "Referred", "Promoted", "Signed"]);
@@ -41,6 +42,27 @@ function nameTokens(value: string): string[] {
     .replace(/[^a-z\s]/g, " ")
     .split(/\s+/)
     .filter((part) => part.length > 1);
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A contract finished before this lead existed belongs to an earlier matter.
+ * A return call from a client who already signed must stay movable to not-a-lead.
+ * Same-day leads still pick up a contract sent shortly before the row was created.
+ */
+export function contractPredatesLead(
+  leadCreatedAt: string | null | undefined,
+  sentAt: string | null | undefined,
+  completedAt: string | null | undefined,
+): boolean {
+  const opened = Date.parse(String(leadCreatedAt || ""));
+  if (!Number.isFinite(opened)) return false;
+  const moments = [sentAt, completedAt]
+    .map((value) => Date.parse(String(value || "")))
+    .filter((value) => Number.isFinite(value));
+  if (!moments.length) return false;
+  return opened - Math.min(...moments) > DAY_MS;
 }
 
 /** A short staff name ("Britt") still matches the contract ("Britt Udemi"). A different first name does not. */
@@ -133,7 +155,7 @@ async function rest(path: string, init?: RequestInit): Promise<Response> {
 }
 
 const LEAD_SELECT =
-  "id,lead_name,signed_case,lead_status,close_reason,case_id,identity_status,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
+  "id,lead_name,signed_case,lead_status,close_reason,case_id,identity_status,created_at,agreement_status,agreement_sent_at,agreement_reminder_count,agreement_next_reminder_at,agreement_via_sms,agreement_via_email,callrail_tags";
 
 function pickLead(rows: LeadRow[]): LeadRow | null {
   if (!rows.length) return null;
@@ -222,6 +244,7 @@ export async function syncSigningRequestToLead(req: SigningRequest): Promise<voi
 
   const lead = await findLeadForRequest(req);
   if (!lead) return;
+  if (contractPredatesLead(lead.created_at, req.sentAt, req.completedAt)) return;
 
   const incomingSent = req.sentAt;
   const storedSent = lead.agreement_sent_at;
